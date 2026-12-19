@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bản tin Markdown</title>
+  <style>
+    body { max-width: 820px; margin: 40px auto; padding: 0 16px; font-family: system-ui, sans-serif; line-height: 1.6; }
+    .item { padding: 12px 0; border-bottom: 1px solid #e5e7eb; }
+    .meta { color: #6b7280; font-size: 0.9rem; }
+    pre { white-space: pre-wrap; background: #f3f4f6; padding: 16px; border-radius: 8px; overflow-x: auto; }
+    button { cursor: pointer; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <h1>Bản tin từ Markdown</h1>
+  <div id="app">Đang tải danh sách bài...</div>
+
+  <script>
+    // Tự đoán owner/repo từ URL GitHub Pages: https://<owner>.github.io/<repo>/
+    const [owner] = location.hostname.split(".");
+    const repo = location.pathname.split("/").filter(Boolean)[0] || "";
+    const app = document.getElementById("app");
+
+    const esc = (s) => s.replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+    }[c]));
+
+    async function loadList() {
+      const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/HEAD?recursive=1`);
+      if (!res.ok) throw new Error("Không đọc được tree của repo (hãy kiểm tra repo public và tên owner/repo).");
+      const data = await res.json();
+
+      const mdFiles = (data.tree || [])
+        .filter((n) => n.type === "blob" && n.path.toLowerCase().endsWith(".md"))
+        .filter((n) => n.path.toLowerCase() !== "readme.md")
+        .sort((a, b) => b.path.localeCompare(a.path));
+
+      if (!mdFiles.length) {
+        app.innerHTML = "<p>Chưa có tệp .md nào (ngoài README.md).</p>";
+        return;
+      }
+
+      app.innerHTML = mdFiles.map((f) => {
+        const title = f.path.split("/").pop().replace(/\.md$/i, "");
+        return `<div class="item"><a href="#${encodeURIComponent(f.path)}">${esc(title)}</a><div class="meta">${esc(f.path)}</div></div>`;
+      }).join("");
+    }
+
+    async function loadPost(path) {
+      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/${path}`;
+      const res = await fetch(rawUrl);
+      const text = await res.text();
+      const firstLine = (text.match(/^#\s+(.+)$/m) || [])[1] || path;
+      app.innerHTML = `
+        <button onclick="location.hash='';">← Quay lại danh sách</button>
+        <h2>${esc(firstLine)}</h2>
+        <div class="meta">${esc(path)}</div>
+        <pre>${esc(text)}</pre>
+      `;
+    }
+
+    function route() {
+      const hash = decodeURIComponent(location.hash.replace(/^#/, ""));
+      (hash ? loadPost(hash) : loadList()).catch((err) => {
+        app.innerHTML = `<p style="color:#b91c1c">${esc(err.message)}</p>`;
+      });
+    }
+
+    addEventListener("hashchange", route);
+    route();
+  </script>
+</body>
+</html>
